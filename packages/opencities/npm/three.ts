@@ -191,6 +191,8 @@ function colored(g: THREE.BufferGeometry, look: Look, bare = false) {
   const color = new Float32Array(count * 3), uv = new Float32Array(count * 2), made = new Map<string, number[]>(), c = new THREE.Color(), rgb = { r: 0, g: 0, b: 0 };
   const hex = (own: string) => { c.set(own).getRGB(rgb, THREE.SRGBColorSpace); return [rgb.r, rgb.g, rgb.b]; }, walls = look.walls.map(hex), roofs = look.roofs.map(hex);
   for (let i = 0; i < count; i++) {
+    // The shape of a mansard's top is flat, and only the engine's own shader paints slopes on it.
+    if (wall.getY(i) < -99) g.getAttribute("normal").setXYZ(i, 0, 1, 0);
     const roof = wall.getY(i) < 0, seed = about.getX(i), facade = about.getZ(i), tall = about.getW(i), own = paint && paint.getX(i) >= 0;
     const key = `${roof ? 1 : 0} ${seed} ${facade} ${tall > 75 ? 75 : tall < 40 ? 0 : tall} ${own ? `${paint.getX(i)} ${paint.getY(i)} ${paint.getZ(i)}` : ""}`;
     let done = made.get(key);

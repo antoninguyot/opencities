@@ -37,6 +37,20 @@ export function mansardOf(ring: THREE.Vector2[], turn: number, rise: number) {
   return { free, deck: setBack(ring, free, rise * 0.45) };
 }
 
+/** The low metal slopes on top of a mansard. The shape stays flat: its corners carry which way the slopes fall, the meters along the ridge and how far across they are, in numbers that a flat roof leaves unused. `shaders.ts` paints the slopes from them, so they take no memory. */
+function lidOf(deck: THREE.Vector2[]) {
+  // Plain numbers in one pass each, because Paris has 35,000 of these and the opening view waits for them.
+  const n = deck.length;
+  let dx = 1, dy = 0, most = 0, low = Infinity, high = -Infinity;
+  for (let i = 0; i < n; i++) { const a = deck[i], b = deck[i + 1 === n ? 0 : i + 1], x = b.x - a.x, y = b.y - a.y, l = x * x + y * y; if (l > most) { most = l; dx = x; dy = y; } }
+  const one = 1 / (Math.sqrt(most) || 1);
+  dx *= one; dy *= one;
+  for (let i = 0; i < n; i++) { const at = deck[i].y * dx - deck[i].x * dy; if (at < low) low = at; if (at > high) high = at; }
+  // A deep building has several ridges side by side.
+  const wide = high - low;
+  return { dx, dy, low, pair: wide / Math.max(1, Math.round(wide / 12)) || 1 };
+}
+
 /** A group shares its window spacing even where one wing is lower. */
 export function partFacade(part: Part, height: number, style?: Look) {
   const [, , , rise2, , look, wallColor, , group] = part;
@@ -225,7 +239,13 @@ function partWriter(parts: Part[], known: (id: string | 0) => number, ground: Gr
           all.again(over);
           corner(p, top, 0);
         });
-        all.cover(THREE.ShapeUtils.triangulateShape(deck, []), (i) => all.put(deck[i].x, top + foot, -deck[i].y, 0, 1, 0, 0, -1, drawn, roofPaint, ring.length));
+        const lid = style?.front?.balconies && group < CONTRIBUTED ? lidOf(deck) : null;
+        all.cover(THREE.ShapeUtils.triangulateShape(deck, []), (i) => {
+          const { x, y } = deck[i];
+          return lid
+            ? all.put(x, top + foot, -y, lid.dy * 0.26, 0.9656, lid.dx * 0.26, x * lid.dx + y * lid.dy, -100 - (y * lid.dx - x * lid.dy - lid.low) / lid.pair, drawn, roofPaint, ring.length)
+            : all.put(x, top + foot, -y, 0, 1, 0, 0, -1, drawn, roofPaint, ring.length);
+        });
       } else {
         upTo = () => top;
         for (const t of THREE.ShapeUtils.triangulateShape(ring, [])) for (const i of t) put([ring[i].x, ring[i].y, top], [0, 1, 0], 0, -1, roofPaint, ring.length);

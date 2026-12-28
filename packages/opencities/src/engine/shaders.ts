@@ -220,6 +220,15 @@ export const buildingFragment = /* glsl */ `
     float seed = vBuild.x, kind = vBuild.y, facade = vBuild.z, tall = vBuild.w;
     vec3 n = normalize(vNormal2), eye = normalize(cameraPosition - vPos);
     bool roof = vWall.y < 0.0;
+    // The low slopes on top of a mansard, see lidOf in parts.ts: up to the ridge at half of each pair, then down again.
+    bool lid = vWall.y < -99.0;
+    float pair = lid ? -100.0 - vWall.y : 0.0, pairs = lid ? fwidth(pair) : 0.0;
+    if (lid) {
+      vec3 far = vec3(-n.x, n.y, -n.z);
+      // From low down the ridge would hide the slope behind it, so that one takes the light of the slope in front.
+      float behind = band(pair, 0.5, 1.0, pairs), hidden = smoothstep(0.0, 0.22, dot(n, eye)), gone = smoothstep(0.0, 0.22, dot(far, eye));
+      n = normalize(mix(mix(far, n, hidden), mix(n, far, gone), behind));
+    }
     // The back of a parapet, seen across the roof.
     bool inner = !roof && dot(n, eye) < 0.0;
     if (inner) n = -n;
@@ -251,7 +260,7 @@ export const buildingFragment = /* glsl */ `
     float grain = 1.0, relief = 0.0;
     if (uSurfacesReady && vDist < 220.0 && kind < 2.5 && facade < 3.5 && (roof || facade < 0.5 || facade > 1.5)) {
       float strength = 1.0 - smoothstep(45.0, 220.0, vDist);
-      vec2 material = surface(n, roof, tall, paint, dx, dy, eye, sun);
+      vec2 material = surface(lid ? vec3(0.0, 1.0, 0.0) : n, roof, tall, paint, dx, dy, eye, sun);
       grain += strength * material.x;
       relief = material.y;
     }
@@ -279,13 +288,24 @@ export const buildingFragment = /* glsl */ `
         paint*=1.0+.45*roofSeam*fade;
         if(!euro)paint*=1.0-.11*band(vPos.z*.33,0.,.06,fwidth(vPos.z*.33))*fade;
       }
+      if (lid) {
+        // Zinc comes in sheets about 0.65 m wide with a raised seam between them. No two have aged alike. Slate roofs often end in zinc on top too. Red ones are tile, so they only get their slopes.
+        float sheet = vWall.x / 0.65, wide = fwidth(sheet), metal = 1.0 - smoothstep(1.02, 1.14, paint.r / max(paint.b, 0.01)), crisp = metal * (1.0 - smoothstep(0.4, 1.2, wide)), slab = floor(pair * 2.0);
+        float grey = dot(paint, vec3(0.3, 0.59, 0.11));
+        paint = mix(paint, vec3(0.50, 0.545, 0.59) * (0.85 + 0.3 * pick), metal * (grey < 0.42 ? 0.45 : 0.3));
+        paint *= 1.0 + crisp * (0.16 * (hash(vec3(floor(sheet), slab, seed)) - 0.5) + 0.2 * band(sheet, 0.0, 0.07, wide) - 0.26 * band(sheet, 0.07, 0.19, wide));
+        // Patches of several sheets keep some life in it from further away.
+        paint *= 1.0 + metal * 0.14 * (hash(vec3(floor(sheet / 9.0), slab, seed + 2.0)) - 0.5) * (1.0 - smoothstep(0.3, 1.0, wide / 9.0));
+        float ridge = max(0.0, 1.0 - smoothstep(0.02, 0.06, pairs));
+        paint *= 1.0 + ridge * (0.22 * band(pair, 0.485, 0.505, pairs) - 0.25 * band(pair, 0.505, 0.53, pairs));
+      }
       // Weathering, which fades before it could shimmer.
       float close = 1.0 - smoothstep(500.0, 1800.0, vDist);
       paint *= 1.0 + close * (facade > 2.5 && facade < 3.5 ? 0.0 : 0.045) * sin(vPos.x * 0.31 + 2.0 * sin(vPos.z * 0.17 + seed)) * sin(vPos.z * 0.27 + seed);
       #ifndef MODEL
       // A pitched roof is laid in rows of tiles up its slope, or in long sheets when it is pale metal, with a ridge along the top and a gutter at its foot. Each fades before it could shimmer.
       float below = vWall.x, above = -1.0 - vWall.y;
-      if (below + above > 0.7 && n.y > 0.5 && n.y < 0.975 && tall < 30.0) {
+      if (!lid && below + above > 0.7 && n.y > 0.5 && n.y < 0.975 && tall < 30.0) {
         float lean = sqrt(1.0 - n.y * n.y), across = dot(vPos.xz, normalize(vec2(-n.z, n.x)));
         vec2 at = vec2(across, above / lean), px = fwidth(at);
         float size = max(px.x, px.y);
@@ -308,7 +328,7 @@ export const buildingFragment = /* glsl */ `
       }
       #endif
       // The underside of the eaves.
-      if (dot(n, eye) < 0.0) {
+      if (!lid && dot(n, eye) < 0.0) {
         paint *= 0.55;
         #ifdef SURFACES
         relief = 0.0;
